@@ -90,10 +90,11 @@ async function goalRoute(request: Request, env: Env, owner: string, id: string, 
       requireInput(parent && !parent.parent && goal.parent !== id)
     }
     await checkFile(env, owner, goal.cover, true)
-    const transition = statusChange({ ...goal, id, entries: [], completed: current?.completed ?? '',
-      completionHistory: current?.completionHistory }, goal.status)
+    const transition = statusChange({ ...goal, id, entries: [], status: current?.status ?? 'active',
+      completed: current?.completed ?? '', completionHistory: current?.completionHistory, completionReset: current?.completionReset }, goal.status)
     goal.completed = transition.completed
     goal.completionHistory = transition.completionHistory
+    goal.completionReset = transition.completionReset
     const { parent, order, ...values } = goal
     const changed = await env.DB.prepare(`INSERT INTO goals (owner,id,parent,sort_order,fields)
       SELECT ?,?,?,?,? WHERE ?='' OR EXISTS (SELECT 1 FROM attachments WHERE owner=? AND id=? AND retiring=0)

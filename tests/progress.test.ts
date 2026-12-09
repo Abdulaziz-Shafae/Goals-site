@@ -17,6 +17,9 @@ describe('progress', () => {
     expect(statusChange(done, 'completed').completed).toBe(done.completed)
     expect(statusChange(done, 'active').completed).toBe('')
     expect(statusChange(done, 'active').completionHistory).toEqual([done.completed])
+    const reopened = statusChange({ ...done, entries: [entry('completion', 1)] }, 'active')
+    expect(reopened.entries).toHaveLength(1)
+    expect(progress(reopened).percent).toBe(0)
     expect(statusChange(active, 'paused').status).toBe('paused')
   })
   it('counts records and preserves values above the target', () => {

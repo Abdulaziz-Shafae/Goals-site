@@ -34,6 +34,7 @@ export type Goal = {
   status: Status
   completed: string
   completionHistory?: string[]
+  completionReset?: string
   size: 'auto' | 'compact' | 'wide'
   pinned: boolean
   order: number
@@ -62,7 +63,8 @@ export function progress(goal: Goal, children: Goal[] = []) {
   switch (goal.method) {
     case 'completion':
       target = 1
-      value = goal.status === 'completed' || history.some(entry => entry.value === 1) ? 1 : 0
+      value = goal.status === 'completed' ||
+        history.some(entry => entry.value === 1 && entry.created > (goal.completionReset ?? '')) ? 1 : 0
       break
     case 'percentage':
       target = 100
@@ -87,7 +89,11 @@ export function progress(goal: Goal, children: Goal[] = []) {
 export function statusChange(goal: Goal, status: Status): Goal {
   const completed = status === 'completed' ? goal.completed || today() : ''
   const history = goal.completionHistory ?? (goal.completed ? [goal.completed] : [])
-  return { ...goal, status, completed, completionHistory: completed && !goal.completed ? [...history, completed] : history }
+  return {
+    ...goal, status, completed,
+    completionHistory: completed && !goal.completed ? [...history, completed] : history,
+    completionReset: goal.status === 'completed' && status !== 'completed' ? new Date().toISOString() : goal.completionReset,
+  }
 }
 
 export function validValue(method: Method, value: number) {
