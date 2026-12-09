@@ -12,4 +12,12 @@ Reminder delivery is unavailable and Settings explains this. AI currently propos
 - Playwright passed 14 desktop and mobile Chromium checks, including Arabic RTL, both themes, 320–1920 px layouts, keyboard focus, automated accessibility scans and production-shell offline reload.
 - The npm dependency audit reported zero known vulnerabilities. The production frontend and Worker deployment bundle built successfully.
 
-Treat the release as pending until live OAuth, Cloudflare service binding, installation on physical devices and performance against representative production data are verified. No project resources were provisioned.
+## Cloudflare preview
+
+- The isolated [preview](https://67-goals-preview.pages.dev) deploys automatically from GitHub's `development` branch using `npm run build` and `dist`. The initial deployed application commit was `10300e01c66f815d0588a56de8ec33ecf47dc0dd`.
+- `67-goals-preview-api` is reachable from Pages through its service binding. Direct Workers and Worker preview URLs are disabled. The proxy credential is stored as a secret on both services, and Worker observability redacts URL query strings.
+- `67-goals-preview-db` has migration `0001_initial.sql` applied. The initial live check found zero goals, users and sessions. R2 was already active at account level. The project bucket is pending confirmation of billing eligibility, and the preview has yet to bind Workers AI.
+- The live sign-in screen was checked at 1440, 768, 390 and 320 px. The manifest and service worker were available, and the browser's shell cache contained only public resources. Signed-out board and file requests returned `401` with `Cache-Control: no-store`. A cross-origin write returned `403`.
+- The exact OAuth callback is `https://67-goals-preview.pages.dev/api/auth/callback`. The preview needs `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `ALLOWED_GOOGLE_EMAIL` configured as Worker secrets. The live API returned `sign_in_unconfigured` pending those values.
+
+Authenticated browser flows, session cookies, logout, two-session synchronization, authenticated screenshots, private R2 transfers and actual AI responses remain pending. Production promotion requires preview acceptance and explicit approval.

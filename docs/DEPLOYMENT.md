@@ -1,5 +1,9 @@
 # Deployment
 
+The existing isolated acceptance environment is [67-goals-preview](https://67-goals-preview.pages.dev). Its Workers API is `67-goals-preview-api`, and its migrated database is `67-goals-preview-db`. Use the stable Pages URL for sign-in. Deployment-specific hostnames are outside the configured OAuth origin.
+
+For the existing preview, create a Google OAuth Web application client with redirect URI `https://67-goals-preview.pages.dev/api/auth/callback`. Save `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `ALLOWED_GOOGLE_EMAIL` under the preview Worker's **Settings → Variables and Secrets** as Secrets. If Google OAuth uses Testing mode, add the allowlisted account to the Google project's test users. Keep all secret values out of Git and Pages build variables.
+
 ## Preview configuration
 
 1. Use a distinct preview Pages project and Worker, a fresh D1 database and, if eligible, a dedicated Standard R2 bucket. Create the Pages project through Cloudflare's [Git integration](https://developers.cloudflare.com/pages/configuration/git-integration/) with the intended GitHub repository. For a preview-only project, point its production branch setting at the development branch. This gives OAuth a stable preview origin without involving the eventual production project.
