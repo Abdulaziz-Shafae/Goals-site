@@ -1,5 +1,6 @@
 import { methods, statuses, validValue, type Entry, type Goal, type Method, type Preferences } from '../src/model'
 import { fields, requireInput, string, validId } from './types'
+import { trackingConfig } from './tracking'
 
 function member<T extends string>(value: unknown, options: readonly T[]): T {
   requireInput(typeof value === 'string' && options.includes(value as T))
@@ -30,6 +31,7 @@ export function validateGoal(input: unknown): Omit<Goal, 'id' | 'entries'> {
   requireInput(target === null || (['count', 'financial', 'custom'].includes(method) && typeof target === 'number' && target > 0 && validValue(method, target)))
   requireInput(typeof start === 'number' && (start === 0 || (method !== 'completion' && validValue(method, start))))
   return {
+    ...trackingConfig(body),
     title, parent, order, method, target, start, pinned: body.pinned,
     description: string(body.description, 2000), motivation: string(body.motivation, 2000), category: string(body.category, 64),
     cover: file(body.cover), due: date(body.due), unit: string(body.unit, 32), completed: '',
@@ -55,5 +57,7 @@ export function validateEntry(input: unknown, method: Method): Omit<Entry, 'id' 
 export function validatePreferences(input: unknown): Preferences {
   const body = fields(input)
   requireInput(typeof body.ai === 'boolean')
-  return { lang: member(body.lang, ['en', 'ar']), theme: member(body.theme, ['dark', 'light', 'system']), ai: body.ai }
+  const weekStart = body.weekStart
+  requireInput(weekStart === undefined || typeof weekStart === 'number' && Number.isInteger(weekStart) && weekStart >= 0 && weekStart <= 6)
+  return { lang: member(body.lang, ['en', 'ar']), theme: member(body.theme, ['dark', 'light', 'system']), ai: body.ai, weekStart }
 }

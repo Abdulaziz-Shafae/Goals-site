@@ -30,10 +30,10 @@ export async function request<T>(path: string, method = 'GET', body?: unknown): 
 }
 export const board = () => demo ? Promise.resolve(demoState()) : request<Board>('board')
 export async function saveGoal(goal: Goal) {
-  const { entries, ...fields } = goal
+  const { entries, records, ...fields } = goal
   if (!demo) return request<Board>('goals/' + goal.id, 'PUT', fields)
   const current = demoState()
-  return saveLocal({ ...current, goals: [...current.goals.filter(item => item.id !== goal.id), { ...fields, entries }] })
+  return saveLocal({ ...current, goals: [...current.goals.filter(item => item.id !== goal.id), { ...fields, entries, records }] })
 }
 export async function deleteGoal(id: string) {
   if (!demo) return request<Board>('goals/' + id, 'DELETE')

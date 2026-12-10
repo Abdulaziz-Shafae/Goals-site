@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { methods, today, validValue, type Entry, type Goal } from './model'
 import { uploadFile } from './api'
+import { useTrackingSetup } from './TrackingSetup'
 
 export type Translate = (key: string) => string
 export const methodNames = ['Completion', 'Count', 'Financial', 'Percentage', 'Custom unit', 'Milestones']
@@ -36,6 +37,7 @@ export function GoalForm({ goal, submit, t, editing, files }: { goal: Goal; subm
   const [method, setMethod] = useState(goal.method)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const setup = useTrackingSetup(goal, t)
   return <form onSubmit={async event => {
     event.preventDefault()
     if (busy) return
@@ -53,7 +55,7 @@ export function GoalForm({ goal, submit, t, editing, files }: { goal: Goal; subm
     try {
       const file = data.get('cover')
       const cover = file instanceof File && file.size ? await uploadFile(file, true) : data.has('removeFile') ? '' : goal.cover
-      await submit({ ...goal, title, method, target, start, cover,
+      await submit({ ...goal, ...setup.collect(data), title, method, target, start, cover,
         strategy: data.get('strategy') === 'latest' ? 'latest' : 'sum',
         priority: data.get('priority') === 'high' ? 'high' : 'normal',
         description: dataText(data, 'description'), motivation: dataText(data, 'motivation'),
@@ -80,6 +82,7 @@ export function GoalForm({ goal, submit, t, editing, files }: { goal: Goal; subm
       {method === 'custom' && <label>{t('Strategy')}<select name="strategy" defaultValue={goal.strategy}><option value="sum">{t('Cumulative')}</option><option value="latest">{t('Latest')}</option></select></label>}
       <FileField t={t} label="Cover image" name="cover" accept="image/jpeg,image/png,image/webp" existing={goal.cover} available={files} />
     </details>
+    {setup.fields}
     {error && <p role="alert">{t(error)}</p>}
     <button className="primary" disabled={busy}>{t(busy ? 'Loading' : editing ? 'Save' : goal.parent ? 'Add sub-goal' : 'Add goal')}</button>
   </form>
@@ -117,7 +120,8 @@ export function EntryForm({ goal, entry, submit, t, files }: { goal: Goal; entry
       {method !== 'completion' && <label>{t(method === 'count' ? 'Quantity' : method === 'financial' ? 'Amount' : 'Value')}
         <input name="value" type="number" step={method === 'financial' ? '.01' : method === 'count' ? '1' : 'any'} min={method === 'percentage' || method === 'financial' ? 0 : undefined} max={method === 'percentage' ? 100 : undefined} defaultValue={entry ? method === 'financial' ? Math.abs(entry.value) : entry.value : method === 'count' ? 1 : ''} required />
       </label>}
-      <label>{t('Date')}<input name="date" type="date" defaultValue={entry?.date ?? today()} required /></label>
+      <label>{t('Date')}<input name="date" type="date" min={entry ? undefined : goal.period?.from} max={entry ? undefined : goal.period?.to}
+        defaultValue={entry?.date ?? (goal.period ? [goal.period.from, goal.period.to, today()].sort()[1] : today())} required /></label>
     </div>
     {method === 'financial' && <label>{t('Measurement')}<select name="direction" defaultValue={entry && entry.value < 0 ? 'withdrawal' : 'deposit'}><option value="deposit">{t('Deposit')}</option><option value="withdrawal">{t('Withdrawal')}</option></select></label>}
     {method === 'count' && <label>{t('Contract value')}<input name="amount" type="number" min="0" step=".01" defaultValue={entry?.amount ?? ''} /></label>}

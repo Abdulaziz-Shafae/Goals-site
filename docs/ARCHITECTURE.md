@@ -24,7 +24,14 @@ The service worker caches the public app shell and bundled static files. Private
 | `GET /api/goals/:id/entries` | Read the goal's progress history |
 | `PUT /api/goals/:id/entries/:entryId`, `DELETE /api/goals/:id/entries/:entryId` | Save or delete a progress entry |
 | `PUT /api/order`, `PUT /api/preferences` | Save root card order or account preferences |
+| `PUT /api/goals/:id/tracking/:record`, `DELETE /api/goals/:id/tracking/:record` | Save or remove a typed record belonging to the current owner and goal |
+| `POST /api/timer` | Start, pause, resume or stop the single owner timer |
+| `POST /api/goal-import` | Import active goals and first-level sub-goals into the signed-in owner's board |
 | `POST /api/files`, `GET /api/files/:id` | Upload an image or PDF as a raw request body, or read a private object |
 | `POST /api/ai` | Request goal title suggestions or next steps |
 
 Errors use a JSON object with an `error` code and a corresponding HTTP status. Goal, progress, order and preference mutations return the refreshed board. Uploads return the ID used to associate a file with a goal or entry.
+
+Advanced trackers are configured inside the goal editor. Two-stage records count once by ID, with delivery requiring an agreement date. Annual goals count agreements and deliveries within their selected period. Weekly counts use Riyadh calendar dates and the owner's week-start preference. Historical completed item groups need no fabricated date. Build stage weights default to equal and may be changed in the editor. Annual hourly profit divides total applicable profit by total applicable time. A completed order without a recorded duration is omitted from average execution time.
+
+A timer stores its start time, last resume time, accumulated milliseconds and revision. The frontend derives elapsed time locally. D1 enforces one active timer per owner and writes the stop session and removes the timer in a single batch. Reopening a board reads the same timer. Manual sessions use the recorded date and duration. Files are available through the existing private bindings when storage is configured.

@@ -46,6 +46,8 @@ describe.sequential('Worker and D1', () => {
       .bind('owner', legacyId, JSON.stringify({ ...goalDefaults(), title: 'Existing goal' })).run()
     const migration = await readFile(new URL('../migrations/0002_owner_password.sql', import.meta.url), 'utf8')
     for (const statement of migration.split(';').map(part => part.trim()).filter(Boolean)) await DB.prepare(statement).run()
+    const tracking = await readFile(new URL('../migrations/0003_goal_tracking.sql', import.meta.url), 'utf8')
+    for (const statement of tracking.split(';').map(part => part.trim()).filter(Boolean)) await DB.prepare(statement).run()
     env = { DB, FILES, APP_ORIGIN: origin, PROXY_SECRET: proxy, OWNER_PASSWORD_HASH: verifier(password) }
     const signedIn = await call('login', 'POST', { password })
     expect(signedIn.status).toBe(200)
@@ -134,5 +136,91 @@ describe.sequential('Worker and D1', () => {
     expect(unsigned.status).toBe(401)
     await cleanExpired(env, Date.now() + 25 * 60 * 60 * 1000)
     expect(await env.FILES.get('owner/' + id)).toBeNull()
+  })
+  it('imports repeatably, retains existing goals, and completes the timer once across concurrent devices', async () => {
+    await env.DB.prepare("DELETE FROM rate_limits WHERE subject='owner:write'").run()
+    const expenseGoal = { ...goalDefaults(), title: 'Tracking example', tracker: { kind: 'two-stage', target: 2, first: 'Agreed', last: 'Delivered', firstWeight: 50, finance: true } }
+    const recurring = { ...goalDefaults(), parent: expenseGoal.id, title: 'Activity example', tracker: { kind: 'weekly', target: 10 } }
+    const payload = [expenseGoal, recurring]
+    expect((await call('goal-import', 'POST', payload, { Cookie: '' })).status).toBe(401)
+    const first = await call('goal-import', 'POST', payload)
+    expect(first.status).toBe(200)
+    const second = await (await call('goal-import', 'POST', [{ ...expenseGoal, description: 'Do not overwrite' }, recurring])).json()
+    expect(second.goals.filter(goal => goal.id === expenseGoal.id)).toHaveLength(1)
+    expect(second.goals.find(goal => goal.id === expenseGoal.id).description).toBe('')
+    expect(second.goals.find(goal => goal.id === recurring.id).parent).toBe(expenseGoal.id)
+    const record = { kind: 'order', title: 'One agreement', agreed: today(), minor: 42000 }
+    const id = crypto.randomUUID()
+    const other = crypto.randomUUID()
+    const path = 'goals/' + expenseGoal.id + '/tracking/'
+    expect((await call(path + id, 'PUT', record)).status).toBe(200)
+    expect((await call(path + other, 'PUT', record)).status).toBe(200)
+    const start = await call('timer', 'POST', { action: 'start', goal: expenseGoal.id, order: id })
+    expect(start.status).toBe(200)
+    const running = (await start.json()).timer
+    expect((await call('timer', 'POST', { action: 'start', goal: expenseGoal.id, order: other })).status).toBe(409)
+    const paused = await (await call('timer', 'POST', { action: 'pause', id: running.id, revision: running.revision })).json()
+    expect(paused.timer.running).toBeNull()
+    expect((await (await call('board')).json()).timer).toEqual(paused.timer)
+    const resumed = await (await call('timer', 'POST', { action: 'resume', id: running.id, revision: paused.timer.revision })).json()
+    expect(resumed.timer.running).not.toBeNull()
+    const stop = { action: 'stop', id: running.id, revision: resumed.timer.revision }
+    const attempts = await Promise.all([call('timer', 'POST', stop), call('timer', 'POST', stop)])
+    expect(attempts.map(result => result.status).sort()).toEqual([200, 409])
+    const stored = await (await call('board')).json()
+    const sessions = stored.goals.find(goal => goal.id === expenseGoal.id).records.filter(item => item.kind === 'session')
+    expect(sessions).toHaveLength(1)
+    expect(stored.timer).toBeNull()
+    const session = sessions[0]
+    expect((await call(path + session.id, 'PUT', { ...session, seconds: 3600 })).status).toBe(200)
+    expect((await call(path + session.id, 'DELETE')).status).toBe(200)
+    const application = { kind: 'activity', company: 'Company', title: 'Role', status: 'applied', day: today() }
+    const appPath = 'goals/' + recurring.id + '/tracking/' + crypto.randomUUID()
+    expect((await call(appPath, 'PUT', application)).status).toBe(200)
+    const changed = await (await call(appPath, 'PUT', { ...application, status: 'interview' })).json()
+    expect(changed.goals.find(goal => goal.id === recurring.id).records).toHaveLength(1)
+    expect((await call('goals/' + expenseGoal.id, 'PUT', { ...expenseGoal, status: 'completed' })).status).toBe(409)
+    for (const key of [id, other]) expect((await call(path + key, 'PUT', { ...record, delivered: today() })).status).toBe(200)
+    expect((await call('goals/' + expenseGoal.id, 'PUT', { ...expenseGoal, status: 'completed' })).status).toBe(200)
+    expect((await call('goals/' + recurring.id + '/tracking/' + crypto.randomUUID(), 'PUT', application)).status).toBe(409)
+  })
+  it('edits and deletes deposits, expenses, manual sessions and numbered selections', async () => {
+    await env.DB.prepare("DELETE FROM rate_limits WHERE subject='owner:write'").run()
+    const savings = { ...goalDefaults(), title: 'Savings example', method: 'financial', target: 1000 }
+    const numbered = { ...goalDefaults(), title: 'Numbered example', tracker: { kind: 'items',
+      groups: [{ id: 'group', label: 'Group', rows: [{ id: 'original', count: 10 }, { id: 'second', count: 2 }] }] } }
+    expect((await call('goal-import', 'POST', [savings, numbered])).status).toBe(200)
+    const savingsPath = 'goals/' + savings.id + '/entries/'
+    const deposit = savingsPath + crypto.randomUUID()
+    const withdrawal = savingsPath + crypto.randomUUID()
+    expect((await call(deposit, 'PUT', { ...entry, value: 340.25, amount: null })).status).toBe(200)
+    expect((await call(withdrawal, 'PUT', { ...entry, value: -100.25, amount: null })).status).toBe(200)
+    const balance = async () => progress((await (await call('goals/' + savings.id)).json()))
+    expect(await balance()).toEqual({ value: 240, target: 1000, percent: 24 })
+    expect((await call(deposit, 'PUT', { ...entry, value: 440.25, amount: null })).status).toBe(200)
+    expect((await balance()).value).toBe(340)
+    expect((await call(withdrawal, 'DELETE')).status).toBe(200)
+    expect((await balance()).value).toBe(440.25)
+    const path = 'goals/' + numbered.id + '/tracking/'
+    expect((await call(path + 'group:original:11', 'PUT', { kind: 'piece', done: true })).status).toBe(400)
+    expect((await call(path + 'group:original:10', 'PUT', { kind: 'piece', done: true })).status).toBe(200)
+    expect((await call(path + 'group:original:4', 'PUT', { kind: 'piece', done: true })).status).toBe(200)
+    expect((await call(path + 'group:original:4', 'PUT', { kind: 'piece', done: false })).status).toBe(200)
+    const pieceGoal = (await (await call('goals/' + numbered.id)).json())
+    expect(pieceGoal.records.filter(record => record.done).map(record => record.id)).toEqual(['group:original:10'])
+    const orders = (await (await call('board')).json()).goals.find(goal => goal.tracker?.kind === 'two-stage')
+    const parent = orders.records.find(record => record.kind === 'order').id
+    const orderPath = 'goals/' + orders.id + '/tracking/'
+    const expense = orderPath + crypto.randomUUID()
+    const manual = orderPath + crypto.randomUUID()
+    const cost = { kind: 'expense', parent, title: 'Example cost', minor: 780, category: 'Materials', day: today() }
+    expect((await call(expense, 'PUT', cost)).status).toBe(200)
+    expect((await call(expense, 'PUT', { ...cost, minor: 1200 })).status).toBe(200)
+    expect((await call(manual, 'PUT', { kind: 'session', parent, seconds: 7264, day: today() })).status).toBe(200)
+    const updated = (await (await call('goals/' + orders.id)).json())
+    expect(updated.records.find(record => record.kind === 'expense').minor).toBe(1200)
+    expect(updated.records.find(record => record.kind === 'session')).toMatchObject({ source: 'manual', seconds: 7264 })
+    expect((await call(expense, 'DELETE')).status).toBe(200)
+    expect((await call(manual, 'DELETE')).status).toBe(200)
   })
 })

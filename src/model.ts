@@ -1,3 +1,5 @@
+import { during, itemProgress, twoStage, weekly, type Period, type Timer, type Tracker, type TrackingRecord } from './tracking'
+
 export const methods = ['completion', 'count', 'financial', 'percentage', 'custom', 'milestones'] as const
 export const statuses = ['active', 'completed', 'paused', 'cancelled'] as const
 export type Method = typeof methods[number]
@@ -39,9 +41,16 @@ export type Goal = {
   pinned: boolean
   order: number
   entries: Entry[]
+  period?: Period
+  titleAr?: string
+  descriptionAr?: string
+  categoryAr?: string
+  salaryMinor?: number
+  tracker?: Tracker
+  records?: TrackingRecord[]
 }
-export type Preferences = { lang: 'en' | 'ar'; theme: 'dark' | 'light' | 'system'; ai: boolean }
-export type Board = { goals: Goal[]; preferences: Preferences; capabilities?: { ai: boolean; files: boolean } }
+export type Preferences = { lang: 'en' | 'ar'; theme: 'dark' | 'light' | 'system'; ai: boolean; weekStart?: number }
+export type Board = { goals: Goal[]; preferences: Preferences; capabilities?: { ai: boolean; files: boolean }; timer?: Timer | null }
 export const defaultPreferences: Preferences = { lang: 'en', theme: 'dark', ai: false }
 export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format()
 export const goalDefaults = (): Goal => ({
@@ -55,7 +64,20 @@ export function moneyMinor(value: number) {
 }
 
 export function progress(goal: Goal, children: Goal[] = []) {
-  const history = goal.entries.filter(entry => entry.method === goal.method)
+  const records = goal.records ?? []
+  if (goal.tracker?.kind === 'two-stage') {
+    const result = twoStage(goal.tracker, records, goal.period)
+    return { value: result.value, target: goal.tracker.target, percent: result.percent }
+  }
+  if (goal.tracker?.kind === 'items') {
+    const result = itemProgress(goal.tracker, records)
+    return { value: result.overall, target: 100, percent: result.overall }
+  }
+  if (goal.tracker?.kind === 'weekly') {
+    const result = weekly(records, goal.period, 0, today())
+    return { value: result.count, target: goal.tracker.target, percent: Math.min(100, result.count / goal.tracker.target * 100) }
+  }
+  const history = goal.entries.filter(entry => entry.method === goal.method && (!goal.period || during(entry.date, goal.period)))
   const latest = history.reduce<Entry | undefined>((result, entry) =>
     !result || `${entry.date}${entry.created}` > `${result.date}${result.created}` ? entry : result, undefined)
   let target = goal.target && goal.target > 0 && Number.isFinite(goal.target) ? goal.target : null
@@ -84,6 +106,14 @@ export function progress(goal: Goal, children: Goal[] = []) {
     }
   }
   return { value, target, percent: target === null ? null : Math.min(100, Math.max(0, value / target * 100)) }
+}
+
+export function canComplete(goal: Goal) {
+  const records = goal.records ?? []
+  if (goal.tracker?.kind === 'two-stage') return twoStage(goal.tracker, records, goal.period).remaining === 0
+  if (goal.tracker?.kind === 'items') return itemProgress(goal.tracker, records).complete
+  if (goal.tracker?.kind === 'weekly') return false
+  return goal.method !== 'financial' || !goal.period || (progress(goal).percent ?? 0) >= 100
 }
 
 export function statusChange(goal: Goal, status: Status): Goal {

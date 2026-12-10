@@ -2,9 +2,11 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Bike, CircleCheck, Flag, House, Languages, LayoutGrid, Moon, Pin, Plus, Settings, Sparkles, Sun, Target, Trophy } from 'lucide-react'
 import * as api from './api'
-import { defaultPreferences, goalDefaults, moneyMinor, progress, statusChange, statuses, today, type Board, type Entry, type Goal, type Preferences } from './model'
+import { canComplete, defaultPreferences, goalDefaults, moneyMinor, progress, statusChange, statuses, today, type Board, type Entry, type Goal, type Preferences } from './model'
 import { EntryForm, GoalForm, Modal, methodName, statusNames, type Translate } from './forms'
 import { translate } from './i18n'
+import { localizedTitle, TrackingPanel, TrackingSummary } from './TrackingPanel'
+import { weekly } from './tracking'
 
 type Editor = { kind: 'goal'; goal: Goal; editing: boolean } | { kind: 'entry'; goal: Goal; entry?: Entry } | { kind: 'ai'; goal?: Goal }
 
@@ -60,7 +62,7 @@ export function App() {
   const root = (data?.goals ?? []).filter(goal => !goal.parent).sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.order - b.order || a.id.localeCompare(b.id))
   const all = data?.goals ?? []
   const completed = root.filter(goal => goal.status === 'completed').sort((a, b) => b.completed.localeCompare(a.completed))
-  const shown = root.filter(goal => (filter === 'all' || goal.status === filter) && (!year || goal.due.startsWith(year)))
+  const shown = root.filter(goal => (filter === 'all' || goal.status === filter) && (!year || (goal.period?.to ?? goal.due).startsWith(year)))
   const n = (value: number) => new Intl.NumberFormat(lang === 'ar' ? 'ar-SA' : 'en-SA', { maximumFractionDigits: 2 }).format(value)
   const sar = (value: number) => new Intl.NumberFormat(lang === 'ar' ? 'ar-SA' : 'en-SA', { style: 'currency', currency: 'SAR', maximumFractionDigits: 2 }).format(value)
   const date = (value: string) => new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA' : 'en-SA', { dateStyle: 'medium', timeZone: 'Asia/Riyadh', calendar: 'gregory' }).format(new Date(value + 'T09:00:00Z'))
@@ -80,6 +82,7 @@ export function App() {
   }
   function meter(goal: Goal, large = false) {
     const result = progress(goal, all)
+    if (goal.tracker || goal.salaryMinor !== undefined) return <TrackingSummary goal={goal} related={all.find(child => child.parent === goal.id && child.tracker?.kind === 'weekly')} preferences={preferences} t={t} />
     if (goal.method === 'completion') return <strong className="metric binary">{t(result.value ? 'Completed' : 'Not completed')}</strong>
     return <div className={large ? 'meter large' : 'meter'}>
       <div className="metric-line"><strong className="metric">{measurement(goal, result.value)}</strong>
@@ -97,8 +100,8 @@ export function App() {
       draggable={layout && !archive && !offline} onDragStart={() => setDragging(goal.id)} onDragEnd={() => setDragging('')} onDragOver={event => { if (dragging) event.preventDefault() }} onDrop={event => { event.preventDefault(); move(dragging, goal.id); setDragging('') }}>
       {goal.cover && <img className="cover" src={api.fileUrl(goal.cover)} loading="lazy" alt="" />}
       <div className="card-top"><span className="tile-icon"><Icon size={21} /></span><span className="status"><i />{statusLabel(goal)}</span></div>
-      <div className="card-body"><small dir="auto">{goal.category || t(methodName(goal.method))}{goal.pinned && <Pin size={13} />}</small>
-        <h3><Link className="card-link" to={`/goals/${goal.id}`}><bdi>{goal.title}</bdi><ArrowUpRight size={18} /></Link></h3>
+      <div className="card-body"><small dir="auto">{(lang === 'ar' && goal.categoryAr) || goal.category || t(methodName(goal.method))}{goal.pinned && <Pin size={13} />}</small>
+        <h3><Link className="card-link" to={`/goals/${goal.id}`}><bdi>{localizedTitle(goal, lang)}</bdi><ArrowUpRight size={18} /></Link></h3>
         {meter(goal)}
         {(archive ? goal.completed : goal.due) && <small>{date(archive ? goal.completed : goal.due)}{!archive && goal.status === 'active' && goal.due < today() && ` · ${t('Past due')}`}</small>}
       </div>
@@ -127,7 +130,7 @@ export function App() {
       return <div key={String(label)}><span className="stat-icon"><Symbol size={19} /></span><div><small>{t(String(label))}</small><strong>{n(Number(count))}</strong></div></div>
     })}</div>
     <section className="board"><div className="section-title"><h2>{t('Your goals')}</h2><button className="icon" aria-pressed={layout} aria-label={t('Goal layout')} onClick={() => setLayout(!layout)}><LayoutGrid size={19} /></button></div>
-      <div className="filters">{['all', ...statuses].map((value, index) => <button key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{t(index ? statusNames[index - 1] : 'All')}</button>)}{years(root.map(goal => goal.due), year, setYear)}</div>
+      <div className="filters">{['all', ...statuses].map((value, index) => <button key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{t(index ? statusNames[index - 1] : 'All')}</button>)}{years(root.map(goal => goal.period?.to ?? goal.due), year, setYear)}</div>
       {shown.length ? <div className="grid">{shown.map((goal, index) => card(goal, index))}</div> : empty(root.length === 0)}
     </section></>
   const achievements = <><section className="hero"><div><h1>{t('Achievements')}</h1><p>{t('Look how far you’ve come.')}</p></div><div className="achievement-count"><Trophy /><strong>{n(completed.length)}</strong></div></section>
@@ -138,6 +141,9 @@ export function App() {
     <section><h2>{t('Appearance')}</h2><div className="filters">{(['dark', 'light', 'system'] as const).map((item, index) => <button key={item} aria-pressed={theme === item} onClick={() => prefs({ theme: item })}>{t(['Dark', 'Light', 'System'][index])}</button>)}</div>
     <h2>{t('Language')}</h2><div className="filters"><button aria-pressed={lang === 'en'} onClick={() => prefs({ lang: 'en' })}>English</button><button aria-pressed={lang === 'ar'} onClick={() => prefs({ lang: 'ar' })}>العربية</button></div></section>
     <section><h2>{t('Reminders')}</h2><p>{t('Reminder delivery is unavailable.')}</p></section>
+    <section><label>{t('Week starts on')}<select value={preferences.weekStart ?? 0} onChange={event => prefs({ weekStart: Number(event.target.value) })}>
+      {Array.from({ length: 7 }, (_, i) => <option key={i} value={i}>{new Intl.DateTimeFormat(lang, { weekday: 'long', timeZone: 'UTC' }).format(Date.UTC(2027, 0, 3 + i))}</option>)}
+    </select></label></section>
     {!api.demo && <section><h2>{t('AI assistant')}</h2>{aiAvailable
       ? <label className="check"><input type="checkbox" checked={preferences.ai} onChange={event => prefs({ ai: event.target.checked })} />{t('Enable AI assistant')}</label>
       : <p>{t('AI is unavailable.')}</p>}</section>}
@@ -149,31 +155,34 @@ export function App() {
     const contracts = goal.method === 'count' ? goal.entries.filter(entry => entry.method === 'count' && entry.amount !== null) : []
     return <><Link className="back" to={goal.parent ? `/goals/${goal.parent}` : '/'}><ArrowLeft size={18} />{t('Back')}</Link>
       {goal.cover && <img className="detail-cover" src={api.fileUrl(goal.cover)} alt="" />}
-      <section className="hero detail-hero"><div><span className="status"><i />{statusLabel(goal)}</span><h1 dir="auto">{goal.title}</h1>{goal.due && <p>{date(goal.due)}{goal.status === 'active' && goal.due < today() && ` · ${t('Past due')}`}</p>}</div>
+      <section className="hero detail-hero"><div><span className="status"><i />{statusLabel(goal)}</span><h1 dir="auto">{localizedTitle(goal, lang)}</h1>{goal.period && <p>{date(goal.period.from)} – {date(goal.period.to)}</p>}{goal.due && <p>{date(goal.due)}{goal.status === 'active' && goal.due < today() && ` · ${t('Past due')}`}</p>}</div>
       <div className="hero-actions"><button onClick={() => setEditor({ kind: 'goal', goal, editing: true })}>{t('Edit goal')}</button>
-      {goal.method !== 'milestones' && <button className="primary" onClick={() => setEditor({ kind: 'entry', goal })}><Plus size={18} />{t('Add progress')}</button>}</div></section>
-      <div className="detail-metric">{meter(goal, true)}{result.target !== null && !['completion', 'percentage', 'milestones'].includes(goal.method) && <p>{t('Remaining')} · {measurement(goal, Math.max(0, result.target - result.value))} {goal.unit}</p>}
+      {!goal.tracker && goal.method !== 'milestones' && <button className="primary" onClick={() => setEditor({ kind: 'entry', goal })}><Plus size={18} />{t('Add progress')}</button>}</div></section>
+      <div className="detail-metric">{meter(goal, true)}{!goal.tracker && result.target !== null && !['completion', 'percentage', 'milestones'].includes(goal.method) && <p>{t('Remaining')} · {measurement(goal, Math.max(0, result.target - result.value))} {goal.unit}</p>}
       {contracts.length > 0 && <p>{t('Registered contract value')} · {sar(contracts.reduce((sum, entry) => sum + moneyMinor(entry.amount ?? 0), 0) / 100)}</p>}
-      {goal.description && <p dir="auto">{goal.description}</p>}{goal.motivation && <p dir="auto">{goal.motivation}</p>}
+      {(goal.description || goal.descriptionAr) && <p dir="auto">{lang === 'ar' ? goal.descriptionAr || goal.description : goal.description}</p>}{goal.motivation && <p dir="auto">{goal.motivation}</p>}
       {!!goal.completionHistory?.length && <p>{t('Completion dates')} · {goal.completionHistory.map(date).join(' · ')}</p>}
       <div className="filters">
-        {goal.status !== 'completed' && <button onClick={() => change(goal, 'completed')}><CircleCheck size={17} />{t('Mark complete')}</button>}
+        {goal.status !== 'completed' && canComplete(goal) && <button onClick={() => change(goal, 'completed')}><CircleCheck size={17} />{t('Mark complete')}</button>}
         {goal.status !== 'active' && <button onClick={() => change(goal, 'active')}>{t(goal.status === 'paused' ? 'Resume' : 'Reopen')}</button>}
         {goal.status === 'active' && <button onClick={() => change(goal, 'paused')}>{t('Pause')}</button>}
         {goal.status !== 'cancelled' && <button onClick={() => change(goal, 'cancelled')}>{t('Cancel goal')}</button>}
         {preferences.ai && aiAvailable && <button onClick={() => setEditor({ kind: 'ai', goal })}><Sparkles size={16} />{t('Analyze goal')}</button>}
       </div></div>
       {!goal.parent && <details className="detail-section" open><summary>{t('Sub-goals')} · {n(children.length)}</summary>
-        {children.map(child => <div className="history-row" key={child.id}><Link to={`/goals/${child.id}`}><bdi>{child.title}</bdi></Link><span>{statusLabel(child)}</span></div>)}
+        {children.map(child => <div className="history-row" key={child.id}><Link to={`/goals/${child.id}`}><bdi>{localizedTitle(child, lang)}</bdi></Link>
+          <span>{child.tracker?.kind === 'weekly' ? n(weekly(child.records ?? [], child.period, preferences.weekStart ?? 0, today()).count) + ' / ' + n(child.tracker.target) : statusLabel(child)}</span></div>)}
         <button onClick={() => newGoal(goal.id)}><Plus size={16} />{t('Add sub-goal')}</button></details>}
-      <section className="detail-section"><h2>{t('Progress history')}</h2>
+      {goal.tracker && <TrackingPanel key={goal.id} goal={goal} preferences={preferences} t={t} files={filesAvailable}
+        timer={data?.timer} busy={busy} stopped={all.some(parent => parent.id === goal.parent && parent.status === 'completed') || Boolean(goal.period && today() > goal.period.to)} mutate={mutate} />}
+      {(!goal.tracker || goal.entries.length > 0) && <section className="detail-section"><h2>{t('Progress history')}</h2>
         {goal.entries.length ? [...goal.entries].sort((a, b) => b.date.localeCompare(a.date) || b.created.localeCompare(a.created)).map(entry => <article key={entry.id} className="history-row">
           <div><strong dir="auto">{entry.title || t(methodName(entry.method))}</strong><p>{date(entry.date)} · {measurement({ ...goal, method: entry.method }, entry.value)}{entry.amount !== null && ` · ${sar(entry.amount)}`}</p>
           {entry.description && <p dir="auto">{entry.description}</p>}{entry.notes && <p dir="auto">{entry.notes}</p>}
           {entry.link && /^https?:\/\//i.test(entry.link) && <a href={entry.link} target="_blank" rel="noreferrer">{t('Link')}</a>}{entry.attachment && <a href={api.fileUrl(entry.attachment)}>{t('Open attachment')}</a>}</div>
           <div className="filters"><button onClick={() => setEditor({ kind: 'entry', goal, entry })}>{t('Edit')}</button><button onClick={() => remove(() => api.saveEntry(goal, entry, true))}>{t('Delete entry')}</button></div>
         </article>) : <p>{t('No progress recorded yet.')}</p>}
-      </section>
+      </section>}
       <button className="danger" onClick={() => remove(async () => { const next = await api.deleteGoal(goal.id); navigate(goal.parent ? `/goals/${goal.parent}` : '/'); return next })}>{t('Delete goal')}</button>
     </>
   }
