@@ -52,7 +52,7 @@ test('reorders goals, filters achievements and switches to Arabic light mode', a
   const titles = await page.locator('.goal-card h3').allTextContents()
   expect(titles.indexOf('Buy a car')).toBeLessThan(titles.indexOf('Run a half marathon'))
   await page.reload()
-  expect(await page.locator('.goal-card h3').allTextContents()).toEqual(titles)
+  await expect(page.locator('.goal-card h3')).toHaveText(titles)
   await page.getByRole('link', { name: 'Achievements', exact: true }).filter({ visible: true }).click()
   await page.getByRole('combobox', { name: 'All years' }).selectOption(String(new Date().getFullYear()))
   await expect(details(page, 'Get a motorcycle license')).toBeVisible()

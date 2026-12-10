@@ -1,6 +1,7 @@
 import { methods, statuses, validValue, type Entry, type Goal, type Method, type Preferences } from '../src/model'
 import { fields, requireInput, string, validId } from './types'
 import { trackingConfig } from './tracking'
+import { isBuiltInCover } from '../src/covers'
 
 function member<T extends string>(value: unknown, options: readonly T[]): T {
   requireInput(typeof value === 'string' && options.includes(value as T))
@@ -34,7 +35,7 @@ export function validateGoal(input: unknown): Omit<Goal, 'id' | 'entries'> {
     ...trackingConfig(body),
     title, parent, order, method, target, start, pinned: body.pinned,
     description: string(body.description, 2000), motivation: string(body.motivation, 2000), category: string(body.category, 64),
-    cover: file(body.cover), due: date(body.due), unit: string(body.unit, 32), completed: '',
+    cover: isBuiltInCover(body.cover) ? body.cover : file(body.cover), due: date(body.due), unit: string(body.unit, 32), completed: '',
     size: member(body.size, ['auto', 'compact', 'wide']), status: member(body.status, statuses),
     strategy: member(body.strategy, ['sum', 'latest']), priority: member(body.priority, ['normal', 'high']),
   }

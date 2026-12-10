@@ -3,6 +3,7 @@ import { X } from 'lucide-react'
 import { methods, today, validValue, type Entry, type Goal } from './model'
 import { uploadFile } from './api'
 import { useTrackingSetup } from './TrackingSetup'
+import { covers, isBuiltInCover } from './covers'
 
 export type Translate = (key: string) => string
 export const methodNames = ['Completion', 'Count', 'Financial', 'Percentage', 'Custom unit', 'Milestones']
@@ -15,7 +16,8 @@ export function Modal({ title, children, close, t }: { title: string; children: 
     const panel = dialog.current
     if (!panel) return
     panel.showModal()
-    panel.querySelector<HTMLElement>('form input, form textarea, form select')?.focus()
+    panel.querySelector<HTMLElement>('form input, form textarea, form select')?.focus({ preventScroll: true })
+    return () => panel.close()
   }, [])
   return <dialog ref={dialog} aria-labelledby="modal-title" onCancel={event => { event.preventDefault(); close() }}>
     <header><h2 id="modal-title">{t(title)}</h2><button className="icon" type="button" aria-label={t('Cancel')} onClick={close}><X /></button></header>
@@ -54,7 +56,8 @@ export function GoalForm({ goal, submit, t, editing, files }: { goal: Goal; subm
     setError('')
     try {
       const file = data.get('cover')
-      const cover = file instanceof File && file.size ? await uploadFile(file, true) : data.has('removeFile') ? '' : goal.cover
+      const choice = dataText(data, 'coverChoice')
+      const cover = file instanceof File && file.size ? await uploadFile(file, true) : choice === 'current' ? goal.cover : choice
       await submit({ ...goal, ...setup.collect(data), title, method, target, start, cover,
         strategy: data.get('strategy') === 'latest' ? 'latest' : 'sum',
         priority: data.get('priority') === 'high' ? 'high' : 'normal',
@@ -64,7 +67,7 @@ export function GoalForm({ goal, submit, t, editing, files }: { goal: Goal; subm
     } catch { setError('Something went wrong. Please try again.') }
     finally { setBusy(false) }
   }}>
-    <label>{t('Title')}<input name="title" dir="auto" maxLength={160} required defaultValue={goal.title} autoFocus /></label>
+    <label>{t('Title')}<input name="title" dir="auto" maxLength={160} required defaultValue={goal.title} /></label>
     <div className="form-row">
       <label>{t('Measurement')}<select value={method} onChange={event => setMethod(event.target.value as Goal['method'])}>{methods.map((item, i) => <option key={item} value={item}>{t(methodNames[i])}</option>)}</select></label>
       <label>{t('Target date')}<input type="date" name="due" defaultValue={goal.due} /></label>
@@ -80,7 +83,15 @@ export function GoalForm({ goal, submit, t, editing, files }: { goal: Goal; subm
       <label>{t('Priority')}<select name="priority" defaultValue={goal.priority}><option value="normal">{t('Normal')}</option><option value="high">{t('High')}</option></select></label></div>
       {(numeric(method) || method === 'percentage') && <label key={method}>{t('Starting value')}<input name="start" type="number" step="any" defaultValue={method === goal.method ? goal.start : 0} /></label>}
       {method === 'custom' && <label>{t('Strategy')}<select name="strategy" defaultValue={goal.strategy}><option value="sum">{t('Cumulative')}</option><option value="latest">{t('Latest')}</option></select></label>}
-      <FileField t={t} label="Cover image" name="cover" accept="image/jpeg,image/png,image/webp" existing={goal.cover} available={files} />
+    </details>
+    <details><summary>{t('Cover image')}</summary>
+      <label>{t('Choose cover')}<select name="coverChoice" defaultValue={isBuiltInCover(goal.cover) ? goal.cover : goal.cover ? 'current' : ''}>
+        <option value="">{t('No cover')}</option>
+        {goal.cover && !isBuiltInCover(goal.cover) && <option value="current">{t('Keep current cover')}</option>}
+        {covers.map(cover => <option value={cover.id} key={cover.id}>{t(cover.label)}</option>)}
+      </select></label>
+      {files ? <label>{t('Upload cover')}<input type="file" name="cover" accept="image/jpeg,image/png,image/webp" /></label>
+        : <small>{t('Private image uploads are unavailable')}</small>}
     </details>
     {setup.fields}
     {error && <p role="alert">{t(error)}</p>}
@@ -115,7 +126,7 @@ export function EntryForm({ goal, entry, submit, t, files }: { goal: Goal; entry
     } catch { setError('Something went wrong. Please try again.') }
     finally { setBusy(false) }
   }}>
-    <label>{t(method === 'count' ? 'Company or contract name' : 'Title')}<input name="title" maxLength={160} dir="auto" defaultValue={entry?.title} autoFocus /></label>
+    <label>{t(method === 'count' ? 'Company or contract name' : 'Title')}<input name="title" maxLength={160} dir="auto" defaultValue={entry?.title} /></label>
     <div className="form-row">
       {method !== 'completion' && <label>{t(method === 'count' ? 'Quantity' : method === 'financial' ? 'Amount' : 'Value')}
         <input name="value" type="number" step={method === 'financial' ? '.01' : method === 'count' ? '1' : 'any'} min={method === 'percentage' || method === 'financial' ? 0 : undefined} max={method === 'percentage' ? 100 : undefined} defaultValue={entry ? method === 'financial' ? Math.abs(entry.value) : entry.value : method === 'count' ? 1 : ''} required />

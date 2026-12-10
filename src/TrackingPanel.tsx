@@ -18,22 +18,22 @@ export function TrackingSummary({ goal, related, preferences, t }: { goal: Goal;
   const count = (value: number, end: number) => format(value) + ' / ' + format(end)
   if (config?.kind === 'two-stage') {
     const result = twoStage(config, records, goal.period)
-    return <div className="tracking-summary"><span>{label(config.first, preferences.lang)} · {count(result.orders.length, config.target)}</span>
-      <span>{label(config.last, preferences.lang)} · {count(result.completed.length, config.target)}</span>
+    return <div className="tracking-summary"><span className="metadata"><span>{label(config.first, preferences.lang)}</span><bdi>{count(result.orders.length, config.target)}</bdi></span>
+      <span className="metadata"><span>{label(config.last, preferences.lang)}</span><bdi>{count(result.completed.length, config.target)}</bdi></span>
       <progress value={result.percent} max="100" aria-label={t('Overall progress')} /><small>{format(result.percent)}%</small></div>
   }
   if (config?.kind === 'items') {
     const result = itemProgress(config, records)
     return <div className="tracking-summary">
-      {config.stages?.some(stage => stage.items) && <span>{label(config.stages?.find(stage => stage.items)?.label ?? 'Items', preferences.lang)} · {count(result.sections, config.groups.length)} {t('sections')}</span>}
-      <span>{t('Remaining items')} · {format(result.total - result.pieces)}</span>
-      <span>{t('Overall progress')} · {format(result.overall)}%</span>
+      {config.stages?.some(stage => stage.items) && <span className="metadata"><span>{label(config.stages?.find(stage => stage.items)?.label ?? 'Items', preferences.lang)}</span><bdi>{count(result.sections, config.groups.length)} {t('sections')}</bdi></span>}
+      {result.total > 0 && <span className="metadata"><span>{t('Remaining items')}</span><bdi>{format(result.total - result.pieces)}</bdi></span>}
+      <span className="metadata"><span>{t('Overall progress')}</span><bdi>{format(result.overall)}%</bdi></span>
       <progress value={result.overall} max="100" aria-label={t('Overall progress')} /></div>
   }
   const weeklyGoal = config?.kind === 'weekly' ? goal : related
   const target = weeklyGoal?.tracker?.kind === 'weekly' ? weeklyGoal.tracker.target : undefined
-  return <div className="tracking-summary">{goal.salaryMinor !== undefined && <span>{t('Monthly salary target')} · <bdi>{new Intl.NumberFormat(preferences.lang, { style: 'currency', currency: 'SAR', maximumFractionDigits: 0 }).format(goal.salaryMinor / 100)}+</bdi></span>}
-    {target !== undefined && weeklyGoal && <span>{related ? localizedTitle(weeklyGoal, preferences.lang) : t('This week')} · {count(weekly(weeklyGoal.records ?? [], weeklyGoal.period, preferences.weekStart ?? 0, riyadhDay()).count, target)}</span>}
+  return <div className="tracking-summary">{goal.salaryMinor !== undefined && <span className="metadata"><span>{t('Monthly salary target')}</span><bdi>{new Intl.NumberFormat(preferences.lang, { style: 'currency', currency: 'SAR', maximumFractionDigits: 0 }).format(goal.salaryMinor / 100)}+</bdi></span>}
+    {target !== undefined && weeklyGoal && <span className="metadata"><span>{related ? localizedTitle(weeklyGoal, preferences.lang) : t('This week')}</span><bdi>{count(weekly(weeklyGoal.records ?? [], weeklyGoal.period, preferences.weekStart ?? 0, riyadhDay()).count, target)}</bdi></span>}
     {!config && <small>{t(goal.status === 'completed' ? 'Completed' : 'Not completed')}</small>}</div>
 }
 
@@ -45,8 +45,15 @@ export function TrackingPanel({ goal, t, preferences, files, timer, stopped, bus
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (!timer || timer.running === null) return
-    const interval = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(interval)
+    const sync = () => setNow(Date.now())
+    const interval = window.setInterval(sync, 1000)
+    document.addEventListener('visibilitychange', sync)
+    window.addEventListener('pageshow', sync)
+    return () => {
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', sync)
+      window.removeEventListener('pageshow', sync)
+    }
   }, [timer])
   const config = goal.tracker
   if (!config) return null
@@ -79,7 +86,7 @@ export function TrackingPanel({ goal, t, preferences, files, timer, stopped, bus
   }
   function sessionRow(entry: Session) {
     return <div className="history-row" key={entry.id}><div><bdi>{durationLabel(entry.seconds)}</bdi>
-      <p>{entry.day} · {t(entry.source === 'timer' ? 'Timer' : 'Manual')}{entry.notes && ' · ' + entry.notes}</p></div>{actions(entry)}</div>
+      <p className="metadata"><time>{entry.day}</time><span>{t(entry.source === 'timer' ? 'Timer' : 'Manual')}</span></p>{entry.notes && <p dir="auto">{entry.notes}</p>}</div>{actions(entry)}</div>
   }
   function finances(order: Order) {
     const f = orderFinancials(order, all)
@@ -91,7 +98,7 @@ export function TrackingPanel({ goal, t, preferences, files, timer, stopped, bus
           [t('Working time'), durationLabel(f.seconds)], [t('Profit per working hour'), sar(f.hourly)]].map(([title, value]) => <div key={title}><dt>{title}</dt><dd><bdi>{value}</bdi></dd></div>)}
       </dl>
       <section><div className="section-title"><h3>{t('Expenses')}</h3><button disabled={busy} onClick={() => add('expense', order.id)}>{t('Add expense')}</button></div>
-        {f.expenses.map(entry => <div className="history-row" key={entry.id}><div><bdi>{entry.title}</bdi><p>{sar(entry.minor)} · {entry.day}{entry.category && ' · ' + t(entry.category)}</p>{entry.notes && <p>{entry.notes}</p>}</div>{actions(entry)}</div>)}</section>
+        {f.expenses.map(entry => <div className="history-row" key={entry.id}><div><bdi>{entry.title}</bdi><p className="metadata"><bdi>{sar(entry.minor)}</bdi><time>{entry.day}</time>{entry.category && <span>{t(entry.category)}</span>}</p>{entry.notes && <p>{entry.notes}</p>}</div>{actions(entry)}</div>)}</section>
       <section><div className="section-title"><h3>{t('Working sessions')}</h3><button disabled={busy} onClick={() => add('session', order.id)}>{t('Add manual session')}</button></div>
         <div className="timer-controls">
           {own ? <><strong dir="ltr">{durationLabel(Math.floor(elapsed(own, Math.max(now, own.running ?? 0)) / 1000))}</strong><span>{t(own.running === null ? 'Timer paused' : 'Timer running')}</span>
@@ -123,7 +130,7 @@ export function TrackingPanel({ goal, t, preferences, files, timer, stopped, bus
       {orders.length === 0 && <p>{t('No records yet.')}</p>}
       {orders.map(order => <article className="tracker-card" key={order.id}>
         <div className="history-row"><div><strong><bdi>{order.title}</bdi></strong>
-          <p>{order.client && order.client + ' · '}{order.artwork && order.artwork + ' · '}{order.agreed} · {label(order.delivered ? config.last : config.first, lang)}{order.delivered && ' · ' + order.delivered}</p>
+          <p className="metadata">{order.client && <bdi>{order.client}</bdi>}{order.artwork && <bdi>{order.artwork}</bdi>}<time>{order.agreed}</time><span>{label(order.delivered ? config.last : config.first, lang)}</span>{order.delivered && <time>{order.delivered}</time>}</p>
           {order.notes && <p>{order.notes}</p>}{order.link && <a href={order.link} target="_blank" rel="noreferrer">{t('Link')}</a>}{media(order)}</div>
           <div className="filters">{!order.delivered && <button disabled={busy} onClick={() => edit(order)}>{t('Record delivery')}</button>}{actions(order)}</div></div>
         {config.finance && <details open={expanded === order.id} onToggle={event => {
@@ -138,11 +145,11 @@ export function TrackingPanel({ goal, t, preferences, files, timer, stopped, bus
     const week = selectedWeek || result.current
     content = <><div className="section-title"><h2>{t('Weekly history')}</h2>
       <button className="primary" disabled={busy || stopped} onClick={() => add('activity')}>{t('Add application')}</button></div>
-      <p>{t('Total applications')} · {number(result.total)}{stopped && ' · ' + t('Recurrence stopped')}</p>
+      <p className="metadata"><span>{t('Total applications')}</span><bdi>{number(result.total)}</bdi>{stopped && <span>{t('Recurrence stopped')}</span>}</p>
       <label>{t('Week beginning')}<select value={week} onChange={event => setSelectedWeek(event.target.value)}>
-        {result.weeks.map(item => <option key={item.week} value={item.week}>{item.week} · {number(item.count)} / {number(config.target)}</option>)}</select></label>
+        {result.weeks.map(item => <option key={item.week} value={item.week}>{item.week} ({number(item.count)} / {number(config.target)})</option>)}</select></label>
       {all.filter((entry): entry is Extract<TrackingRecord, { kind: 'activity' }> => entry.kind === 'activity' && weekOf(entry.day, weekStart) === week).map(entry =>
-        <div className="history-row" key={entry.id}><div><strong><bdi>{entry.title}</bdi></strong><p>{entry.company} · {entry.day} · {t(entry.status)}</p>
+        <div className="history-row" key={entry.id}><div><strong><bdi>{entry.title}</bdi></strong><p className="metadata"><bdi>{entry.company}</bdi><time>{entry.day}</time><span>{t(entry.status)}</span></p>
           {entry.notes && <p>{entry.notes}</p>}{entry.link && <a href={entry.link} target="_blank" rel="noreferrer">{t('Link')}</a>}</div>{actions(entry)}</div>)}
     </>
   } else {
@@ -154,22 +161,23 @@ export function TrackingPanel({ goal, t, preferences, files, timer, stopped, bus
       return { id, label: rows[0].label!, done: rows.reduce((sum, row) => sum + row.done, 0), total: rows.reduce((sum, row) => sum + row.count, 0) }
     })
     content = <>
-      {result.stages.length > 0 && <><h2>{t('Build stages')}</h2><div className="stage-grid">{result.stages.map(stage => {
+      {result.stages.length > 0 && <><h2>{t(config.groups.length ? 'Build stages' : 'Milestones')}</h2><div className="stage-grid">{result.stages.map(stage => {
         const record = all.find(entry => entry.kind === 'stage' && entry.id === stage.id)
         return <article className="tracker-card" key={stage.id}><strong>{label(stage.label, lang)}</strong><p>{number(stage.percent)}%</p>
           <progress value={stage.percent} max="100" aria-label={label(stage.label, lang)} />
           {record?.kind === 'stage' && <p>{record.day} {record.notes}</p>}{media(record)}
           <button disabled={busy} onClick={() => setEditor({ kind: 'stage', id: stage.id, entry: record })}>{t('Edit stage')}</button></article>
       })}</div></>}
+      {config.groups.length > 0 && <>
       <h2>{t('Numbered items')}</h2>
-      <div className="tracking-summary">{result.stages.length > 0 && <span>{t('Section progress')} · {number(result.printing)}%</span>}
-        <span>{t('Items completed')} · {number(result.pieces)} / {number(result.total)}</span>
-        <span>{t('Remaining items')} · {number(result.total - result.pieces)}</span>
-        {byRow.map(row => <span key={row.id}>{label(row.label, lang)} · {number(row.done)} / {number(row.total)}</span>)}</div>
+      <div className="tracking-summary">{result.stages.length > 0 && <span className="metadata"><span>{t('Section progress')}</span><bdi>{number(result.printing)}%</bdi></span>}
+        <span className="metadata"><span>{t('Items completed')}</span><bdi>{number(result.pieces)} / {number(result.total)}</bdi></span>
+        <span className="metadata"><span>{t('Remaining items')}</span><bdi>{number(result.total - result.pieces)}</bdi></span>
+        {byRow.map(row => <span className="metadata" key={row.id}><span>{label(row.label, lang)}</span><bdi>{number(row.done)} / {number(row.total)}</bdi></span>)}</div>
       {result.groups.filter(group => !group.historical).map(group => <article className="tracker-card piece-group" key={group.id}>
         <div className="section-title"><h3>{label(group.label, lang)}</h3><span>{number(group.done)} / {number(group.size)}</span></div>
         {group.rows.map(row => <div key={row.id} className="piece-block">
-          {row.label && <strong>{label(row.label, lang)} · {number(row.done)} / {number(row.count)}</strong>}
+          {row.label && <strong className="metadata"><span>{label(row.label, lang)}</span><bdi>{number(row.done)} / {number(row.count)}</bdi></strong>}
           {Array.from({ length: Math.ceil(row.count / 10) }, (_, line) => <div className="piece-row" dir="ltr" key={line}>
           {Array.from({ length: Math.min(10, row.count - line * 10) }, (_, position) => {
             const index = line * 10 + position
@@ -183,11 +191,12 @@ export function TrackingPanel({ goal, t, preferences, files, timer, stopped, bus
           <details><summary>{t('Item details')}</summary><div className="filters">{Array.from({ length: row.count }, (_, index) => {
             const id = pieceKey(group.id, row.id, index + 1)
             const entry = pieces.get(id)
-            return <button key={id} title={entry?.title} onClick={() => setEditor({ kind: 'piece', id, entry })}>{t('Edit')} · {number(index + 1)}</button>
+            return <button key={id} title={entry?.title} onClick={() => setEditor({ kind: 'piece', id, entry })}>{t('Edit')} {number(index + 1)}</button>
           })}</div></details>
         </div>)}
       </article>)}
-      {result.groups.some(group => group.historical) && <details><summary>{t('Historical sections')}</summary><p>{result.groups.filter(group => group.historical).map(group => label(group.label, lang)).join(' · ')}</p></details>}
+      {result.groups.some(group => group.historical) && <details><summary>{t('Historical sections')}</summary><ul>{result.groups.filter(group => group.historical).map(group => <li key={group.id}>{label(group.label, lang)}</li>)}</ul></details>}
+      </>}
     </>
   }
   return <section className="detail-section tracking-panel">{error && <p role="alert">{t(error)}</p>}{content}
@@ -214,7 +223,7 @@ function RecordForm({ editor, goal, t, files, submit }: { editor: Editor; goal: 
   const piece = e?.kind === 'piece' ? e : undefined
   const stage = e?.kind === 'stage' ? e : undefined
   const valueField = (caption: string, amount?: number | null, required = false) =>
-    <label>{t(caption)}<input name="amount" type="number" min="0" max="10000000000" step=".01" required={required} defaultValue={amount == null ? '' : amount / 100} /></label>
+    <label>{t(caption)}<input name="amount" type="number" inputMode="decimal" min="0" max="10000000000" step=".01" required={required} defaultValue={amount == null ? '' : amount / 100} /></label>
   const textField = (name: string, title: string, value?: string, required = false) =>
     <label>{t(title)}<input name={name} maxLength={160} defaultValue={value} required={required} dir="auto" /></label>
   const dateField = (name: string, title: string, value: string, required = false) =>
@@ -262,14 +271,14 @@ function RecordForm({ editor, goal, t, files, submit }: { editor: Editor; goal: 
       {dateField('day', 'Date', expense?.day ?? riyadhDay(), true)}</>}
     {kind === 'session' && <><div className="form-row time-fields">
       {['hours', 'minutes', 'seconds'].map((name, index) => <label key={name}>{t(['Hours', 'Minutes', 'Seconds'][index])}
-        <input name={name} type="number" min="0" max={index ? 59 : 8760} step="1" defaultValue={[Math.floor((session?.seconds ?? 0) / 3600), Math.floor((session?.seconds ?? 0) / 60) % 60, (session?.seconds ?? 0) % 60][index]} /></label>)}</div>
+        <input name={name} type="number" inputMode="numeric" min="0" max={index ? 59 : 8760} step="1" defaultValue={[Math.floor((session?.seconds ?? 0) / 3600), Math.floor((session?.seconds ?? 0) / 60) % 60, (session?.seconds ?? 0) % 60][index]} /></label>)}</div>
       {dateField('day', 'Date', session?.day ?? riyadhDay(), true)}</>}
     {kind === 'piece' && <><label className="check"><input type="checkbox" name="done" defaultChecked={piece?.done} />{t('Completed')}</label>
       {piece?.timestamp && <small>{new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' }).format(new Date(piece.timestamp))}</small>}
       {textField('title', 'Artwork name', piece?.title)}{textField('color', 'Color', piece?.color)}</>}
     {kind === 'stage' && <>
       {goal.tracker?.kind === 'items' && !goal.tracker.stages?.find(item => item.id === id)?.items &&
-        <label>{t('Percentage')}<input name="percent" type="number" min="0" max="100" step="1" defaultValue={stage?.percent ?? 0} required /></label>}
+        <label>{t('Percentage')}<input name="percent" type="number" inputMode="numeric" min="0" max="100" step="1" defaultValue={stage?.percent ?? 0} required /></label>}
       {dateField('day', 'Date', stage?.day ?? '')}</>}
     <label>{t('Notes')}<textarea name="notes" maxLength={2000} dir="auto" defaultValue={e?.notes} /></label>
     {files && ['order', 'piece', 'stage'].includes(kind) && <><label>{t('Attachment')}<input name="file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" /></label>

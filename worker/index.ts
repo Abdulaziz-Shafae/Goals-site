@@ -1,4 +1,5 @@
 import { canComplete, defaultPreferences, moneyMinor, progress, statusChange, today, type Board, type Entry, type Goal, type Preferences } from '../src/model'
+import { isBuiltInCover } from '../src/covers'
 import { identity, login, logout, matchesSecret, rate } from './auth'
 import { ApiError, fields, json, readBytes, readJson, requireInput, string, validId, type Env } from './types'
 import { validateEntry, validateGoal, validatePreferences } from './validation'
@@ -94,7 +95,8 @@ async function goalRoute(request: Request, env: Env, owner: string, id: string, 
       const parent = await getGoal(env, owner, goal.parent)
       requireInput(parent && !parent.parent && goal.parent !== id)
     }
-    await checkFile(env, owner, goal.cover, true)
+    const privateCover = isBuiltInCover(goal.cover) ? '' : goal.cover
+    await checkFile(env, owner, privateCover, true)
     const transition = statusChange({ ...goal, id, entries: [], status: current?.status ?? 'active',
       completed: current?.completed ?? '', completionHistory: current?.completionHistory, completionReset: current?.completionReset }, goal.status)
     goal.completed = transition.completed
@@ -104,7 +106,7 @@ async function goalRoute(request: Request, env: Env, owner: string, id: string, 
     const changed = await env.DB.prepare(`INSERT INTO goals (owner,id,parent,sort_order,fields)
       SELECT ?,?,?,?,? WHERE ?='' OR EXISTS (SELECT 1 FROM attachments WHERE owner=? AND id=? AND retiring=0)
       ON CONFLICT(owner,id) DO UPDATE SET fields=excluded.fields,updated=CURRENT_TIMESTAMP
-      WHERE goals.parent IS excluded.parent`).bind(owner, id, parent, order, JSON.stringify({ ...values, parent }), goal.cover, owner, goal.cover).run()
+      WHERE goals.parent IS excluded.parent`).bind(owner, id, parent, order, JSON.stringify({ ...values, parent }), privateCover, owner, privateCover).run()
     if (!changed.meta.changes) throw new ApiError(409, 'goal_conflict')
     return json(await board(env, owner), current ? 200 : 201)
   }

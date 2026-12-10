@@ -56,6 +56,28 @@ describe.sequential('Worker and D1', () => {
     session = header.split(';')[0]
   })
   afterAll(async () => { await simulator?.dispose() })
+  it('updates an allowlisted cover without changing progress or needing file storage', async () => {
+    const goal = { ...goalDefaults(), title: 'Illustrated savings', method: 'financial', target: 4000, start: 350 }
+    const fileStorage = env.FILES
+    delete env.FILES
+    try {
+      const path = 'goals/' + goal.id
+      expect((await call(path, 'PUT', { ...goal, cover: 'builtin:unknown' })).status).toBe(400)
+      const created = await call(path, 'PUT', { ...goal, cover: 'builtin:vehicle' })
+      expect(created.status).toBe(201)
+      const saved = (await created.json()).goals.find(item => item.id === goal.id)
+      expect(saved.cover).toBe('builtin:vehicle')
+      expect(progress(saved, []).percent).toBe(8.75)
+      const updated = await call(path, 'PUT', { ...saved, cover: '' })
+      expect(updated.status).toBe(200)
+      const removed = (await updated.json()).goals.find(item => item.id === goal.id)
+      expect(removed.cover).toBe('')
+      expect(progress(removed, []).percent).toBe(8.75)
+    } finally {
+      env.FILES = fileStorage
+      await call('goals/' + goal.id, 'DELETE')
+    }
+  })
   it('requires proxy authorization, a valid session, and same-origin mutations', async () => {
     expect((await call('board', 'GET', undefined, { 'X-Goals-Proxy': '' })).status).toBe(403)
     expect((await call('board', 'GET', undefined, { Cookie: '' })).status).toBe(401)
