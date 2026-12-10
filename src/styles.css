@@ -74,7 +74,8 @@ progress::-moz-progress-bar{background:var(--accent)}
 .empty svg,.login>svg,.achievement-count{color:var(--accent-text)}
 .empty h3,.login h1{color:var(--text)}
 .login{max-width:720px;margin:6vh auto}
-.login .primary{margin-top:26px}
+.login form{max-width:330px;margin:26px auto 0;text-align:start}
+.login form p{margin:0;font-size:inherit}
 .achievement-count{display:flex;align-items:center;gap:10px;font-size:35px}
 .settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .settings section,.detail-metric,.detail-section{border:1px solid var(--line);background:var(--card);border-radius:var(--radius);padding:clamp(16px,3vw,26px);overflow-wrap:anywhere}

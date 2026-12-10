@@ -6,13 +6,9 @@ export type Env = {
   AI?: Ai
   APP_ORIGIN: string
   PROXY_SECRET: string
-  GOOGLE_CLIENT_ID: string
-  GOOGLE_CLIENT_SECRET: string
-  ALLOWED_GOOGLE_EMAIL: string
-  ALLOWED_GOOGLE_SUB?: string
+  OWNER_PASSWORD_HASH?: string
 }
-export const SID = '__Host-goals_session'
-export const STATE = '__Host-goals_oauth'
+export const SID = '__Host-goals_owner'
 export const validId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)
 export const json = (body: unknown, status = 200) => Response.json(body, {
   status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' },
@@ -42,9 +38,9 @@ export async function readBytes(request: Request, max: number) {
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength }
   return bytes
 }
-export async function readJson(request: Request): Promise<unknown> {
+export async function readJson(request: Request, max = 48 * 1024): Promise<unknown> {
   if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') throw new ApiError(415, 'unsupported_type')
-  const bytes = await readBytes(request, 48 * 1024)
+  const bytes = await readBytes(request, max)
   try { return JSON.parse(new TextDecoder().decode(bytes)) }
   catch { throw new ApiError(400, 'invalid_json') }
 }

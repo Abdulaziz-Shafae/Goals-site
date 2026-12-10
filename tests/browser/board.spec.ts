@@ -75,7 +75,8 @@ test('checks layout at phone, tablet and desktop widths and captures the board',
 test('shows sign-in after an unauthorized API response', async ({ page }) => {
   await page.route('**/api/board', route => route.fulfill({ status: 401, json: { error: 'sign_in_required' } }))
   await page.goto('/?demo=off', { waitUntil: 'domcontentloaded' })
-  await expect(page.getByRole('link', { name: 'Sign in with Google' })).toBeVisible()
+  await expect(page.getByLabel('Owner password')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Unlock' })).toBeVisible()
   await expect(page.locator('.goal-card')).toHaveCount(0)
 })
 test('checks board accessibility and keyboard focus in the goal editor', async ({ page }) => {

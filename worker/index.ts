@@ -1,5 +1,5 @@
 import { defaultPreferences, moneyMinor, progress, statusChange, today, type Board, type Entry, type Goal, type Preferences } from '../src/model'
-import { finishGoogle, identity, logout, matchesSecret, startGoogle } from './auth'
+import { identity, login, logout, matchesSecret, rate } from './auth'
 import { ApiError, fields, json, readBytes, readJson, requireInput, string, validId, type Env } from './types'
 import { validateEntry, validateGoal, validatePreferences } from './validation'
 
@@ -29,13 +29,6 @@ async function board(env: Env, owner: string): Promise<Board> {
 async function getGoal(env: Env, owner: string, id: string) {
   const row = await env.DB.prepare('SELECT id,fields,sort_order FROM goals WHERE owner=? AND id=?').bind(owner, id).first<GoalRow>()
   return row ? decodeGoal(row) : null
-}
-async function rate(env: Env, subject: string, size: number, maximum: number) {
-  const bucket = Math.floor(Date.now() / size) * size
-  const update = env.DB.prepare(`INSERT INTO rate_limits VALUES (?,?,1)
-    ON CONFLICT(subject,bucket) DO UPDATE SET hits=hits+1 WHERE hits<? RETURNING hits`).bind(subject, bucket, maximum)
-  const result = await update.first()
-  if (!result) throw new ApiError(429, 'rate_limited')
 }
 async function checkFile(env: Env, owner: string, id: string, cover: boolean) {
   if (!id) return
@@ -173,18 +166,14 @@ async function handle(request: Request, env: Env) {
   if (url.origin !== env.APP_ORIGIN || !(await matchesSecret(env.PROXY_SECRET, request.headers.get('X-Goals-Proxy') ?? ''))) throw new ApiError(403, 'forbidden')
   const method = request.method
   if (method !== 'GET' && request.headers.get('Origin') !== env.APP_ORIGIN) throw new ApiError(403, 'invalid_origin')
-  if (method === 'GET' && url.pathname === '/api/auth/google') {
-    await rate(env, 'auth:' + (request.headers.get('CF-Connecting-IP') ?? 'unknown'), 10 * 60 * 1000, 20)
-    return startGoogle(env)
-  }
-  if (method === 'GET' && url.pathname === '/api/auth/callback') return finishGoogle(request, env, url)
+  if (method === 'POST' && url.pathname === '/api/login') return login(request, env)
   const who = await identity(request, env)
   const owner = who.id
   if (method !== 'GET') await rate(env, owner + ':write', 60 * 1000, 45)
   const [, api, resource, id, child, item, extra] = url.pathname.split('/')
   if (api !== 'api' || extra !== undefined) throw new ApiError(404, 'not_found')
   if (resource === 'logout' && !id && method === 'POST') return logout(env, who.sessionHash)
-  if ((resource === 'board' || resource === 'goals') && !id && method === 'GET') return json({ ...await board(env, owner), name: who.name })
+  if ((resource === 'board' || resource === 'goals') && !id && method === 'GET') return json(await board(env, owner))
   if (resource === 'goals' && validId(id)) return goalRoute(request, env, owner, id, child, item)
   if (resource === 'files' && !child) return fileRoute(request, env, owner, id)
   if (resource === 'ai' && !id && method === 'POST') return aiRoute(request, env, owner)

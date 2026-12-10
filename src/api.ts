@@ -28,7 +28,7 @@ export async function request<T>(path: string, method = 'GET', body?: unknown): 
   if (!response.ok) throw new Error(String(response.status))
   return response.json() as Promise<T>
 }
-export const board = () => demo ? Promise.resolve(demoState()) : request<Board & { name: string }>('board')
+export const board = () => demo ? Promise.resolve(demoState()) : request<Board>('board')
 export async function saveGoal(goal: Goal) {
   const { entries, ...fields } = goal
   if (!demo) return request<Board>('goals/' + goal.id, 'PUT', fields)

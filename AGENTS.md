@@ -4,7 +4,7 @@
 - Keep measurement rules in `src/model.ts` and validate every private API mutation on the Worker.
 - Run `npm run build`, `npm test` and `npm run test:e2e` before release.
 - Keep local demo data, preview resources and production resources separate.
-- Never put Cloudflare or Google credentials in the repository or frontend bundle.
+- Keep Cloudflare credentials, owner passwords and password hashes out of the repository and frontend bundle.
 - Use the `cf` CLI for this project's Worker configuration.
 
 <!-- postman-cli:installation:start -->

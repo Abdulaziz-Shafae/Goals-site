@@ -10,7 +10,8 @@ type Editor = { kind: 'goal'; goal: Goal; editing: boolean } | { kind: 'entry'; 
 
 export function App() {
   const [data, setData] = useState<Board>()
-  const [account, setAccount] = useState('')
+  const [signingIn, setSigningIn] = useState(false)
+  const [signInError, setSignInError] = useState('')
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   const [offline, setOffline] = useState(!navigator.onLine)
@@ -31,7 +32,7 @@ export function App() {
   useEffect(() => {
     let current = true
     const load = () => api.board().then(result => {
-      if (current) { setData(result); setAccount('name' in result ? String(result.name) : '') }
+      if (current) setData(result)
     }).catch(error => {
       if (current && error.message !== '401') setFailed(true)
       if (current && error.message === '401') setData(undefined)
@@ -133,7 +134,7 @@ export function App() {
     <div className="filters">{years(completed.map(goal => goal.completed), achievementYear, setAchievementYear)}</div>
     {completed.length ? <div className="grid">{completed.filter(goal => !achievementYear || goal.completed.startsWith(achievementYear)).map((goal, index) => card(goal, index, true))}</div> : empty()}</>
   const settings = <><section className="hero"><h1>{t('Settings')}</h1></section><div className="settings">
-    <section><h2>{t('Account')}</h2><p>{api.demo ? t('Demo board') : account}</p>{!api.demo && <button onClick={async () => { try { await api.request('logout', 'POST'); setData(undefined); navigate('/login') } catch { setFailed(true) } }}>{t('Sign out')}</button>}</section>
+    <section><h2>{t('Owner access')}</h2>{api.demo ? <p>{t('Demo board')}</p> : <button onClick={async () => { try { await api.request('logout', 'POST'); setData(undefined); setSignInError(''); navigate('/') } catch { setFailed(true) } }}>{t('Sign out')}</button>}</section>
     <section><h2>{t('Appearance')}</h2><div className="filters">{(['dark', 'light', 'system'] as const).map((item, index) => <button key={item} aria-pressed={theme === item} onClick={() => prefs({ theme: item })}>{t(['Dark', 'Light', 'System'][index])}</button>)}</div>
     <h2>{t('Language')}</h2><div className="filters"><button aria-pressed={lang === 'en'} onClick={() => prefs({ lang: 'en' })}>English</button><button aria-pressed={lang === 'ar'} onClick={() => prefs({ lang: 'ar' })}>العربية</button></div></section>
     <section><h2>{t('Reminders')}</h2><p>{t('Reminder delivery is unavailable.')}</p></section>
@@ -188,8 +189,34 @@ export function App() {
     <main>
       {api.demo && <div className="demo-label"><strong>{t('Demo board')}</strong><span>{t('Demo data stays in this browser.')}</span></div>}
       {offline && <p className="notice" role="status">{t('You’re offline. Reconnect to view or change your goals.')}</p>}
-      {(failed || new URLSearchParams(location.search).has('signin')) && <p className="notice" role="alert">{t('Something went wrong. Please try again.')}</p>}
-      {loading ? <p role="status">{t('Loading')}</p> : offline ? null : !data ? <section className="login"><Target size={36} /><p>{t('Your private goal board')}</p><h1>{t('Make it happen.')}</h1><a className="primary" href="/api/auth/google">{t('Sign in with Google')}</a></section> :
+      {failed && <p className="notice" role="alert">{t('Something went wrong. Please try again.')}</p>}
+      {loading ? <p role="status">{t('Loading')}</p> : offline ? null : !data ? <section className="login">
+        <Target size={36} /><p>{t('Your private goal board')}</p><h1>{t('Make it happen.')}</h1>
+        <form onSubmit={async event => {
+          event.preventDefault()
+          if (signingIn) return
+          const form = event.currentTarget
+          const password = new FormData(form).get('password')
+          setSigningIn(true)
+          setSignInError('')
+          try {
+            await api.request('login', 'POST', { password })
+            setData(await api.board())
+            setFailed(false)
+            navigate('/', { replace: true })
+          } catch (error) {
+            const status = error instanceof Error ? error.message : ''
+            setSignInError(status === '401' ? 'Incorrect password.' : status === '429' ? 'Too many attempts. Try again in a few minutes.' : status === '503' ? 'Owner access has not been configured.' : 'Something went wrong. Please try again.')
+          } finally {
+            form.reset()
+            setSigningIn(false)
+          }
+        }}>
+          <label>{t('Owner password')}<input name="password" type="password" dir="ltr" autoComplete="current-password" required maxLength={256} /></label>
+          <button className="primary" disabled={signingIn}>{t(signingIn ? 'Loading' : 'Unlock')}</button>
+          {signInError && <p role="alert">{t(signInError)}</p>}
+        </form>
+      </section> :
         <Routes><Route path="/" element={home} /><Route path="/achievements" element={achievements} /><Route path="/settings" element={settings} /><Route path="/login" element={home} /><Route path="/goals/:id" element={<GoalRoute all={all} render={detail} missing={t('Goal not found.')} />} /><Route path="*" element={<p>{t('Goal not found.')}</p>} /></Routes>}
     </main>
     {data && !offline && <nav className="mobile-nav" aria-label={t('Home')}><NavLink to="/" end><House />{t('Home')}</NavLink><button onClick={() => newGoal()}><Plus />{t('Add goal')}</button><NavLink to="/achievements"><Trophy />{t('Achievements')}</NavLink><NavLink to="/settings"><Settings />{t('Settings')}</NavLink></nav>}

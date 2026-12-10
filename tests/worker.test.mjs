@@ -1,21 +1,26 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { createHash, randomBytes } from 'node:crypto'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { pbkdf2Sync, randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { Miniflare } from 'miniflare'
 import worker, { cleanExpired } from '../worker/index'
 import { goalDefaults, progress, today } from '../src/model'
 
-const token = randomBytes(32).toString('base64url')
-const hash = createHash('sha256').update(token).digest('base64url')
+const password = randomBytes(24).toString('base64url')
+const verifier = (value) => {
+  const salt = randomBytes(16)
+  return 'pbkdf2-sha256$100000$' + salt.toString('hex') + '$' + pbkdf2Sync(value, salt, 100000, 32, 'sha256').toString('hex')
+}
 const origin = 'https://test.example'
 const proxy = 'test-proxy-secret'
 let simulator
 let env
 let parent
 let child
+let session = ''
+const legacyId = crypto.randomUUID()
 const call = (path, method = 'GET', body, headers = {}) => worker.fetch(new Request(origin + '/api/' + path, {
   method,
-  headers: { 'X-Goals-Proxy': proxy, Origin: origin, Cookie: '__Host-goals_session=' + token,
+  headers: { 'X-Goals-Proxy': proxy, Origin: origin, Cookie: session,
     ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
   body: body instanceof Uint8Array ? body : body === undefined ? undefined : JSON.stringify(body),
 }), env)
@@ -36,23 +41,46 @@ describe.sequential('Worker and D1', () => {
     const FILES = await simulator.getR2Bucket('FILES')
     const sql = await readFile(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8')
     for (const statement of sql.split(';').map(part => part.trim()).filter(Boolean)) await DB.prepare(statement).run()
-    await DB.prepare('INSERT INTO users VALUES (?,?,?)').bind('owner','owner@example.test','Owner').run()
-    await DB.prepare('INSERT INTO users VALUES (?,?,?)').bind('other','other@example.test','Other').run()
-    await DB.prepare('INSERT INTO sessions VALUES (?,?,?)').bind(hash,'owner',Date.now()+60000).run()
-    env = { DB, FILES, APP_ORIGIN: origin, PROXY_SECRET: proxy,
-      GOOGLE_CLIENT_ID: 'local-test', GOOGLE_CLIENT_SECRET: 'local-test', ALLOWED_GOOGLE_EMAIL: 'owner@example.test' }
+    await DB.prepare('INSERT INTO users VALUES (?,?,?)').bind('owner','legacy@example.test','Owner').run()
+    await DB.prepare('INSERT INTO goals(owner,id,sort_order,fields) VALUES (?,?,0,?)')
+      .bind('owner', legacyId, JSON.stringify({ ...goalDefaults(), title: 'Existing goal' })).run()
+    const migration = await readFile(new URL('../migrations/0002_owner_password.sql', import.meta.url), 'utf8')
+    for (const statement of migration.split(';').map(part => part.trim()).filter(Boolean)) await DB.prepare(statement).run()
+    env = { DB, FILES, APP_ORIGIN: origin, PROXY_SECRET: proxy, OWNER_PASSWORD_HASH: verifier(password) }
+    const signedIn = await call('login', 'POST', { password })
+    expect(signedIn.status).toBe(200)
+    const header = signedIn.headers.get('Set-Cookie')
+    expect(header).toMatch(/^__Host-goals_owner=[a-f0-9]{64}; Max-Age=3888000; Path=\/; Secure; HttpOnly; SameSite=Strict$/)
+    session = header.split(';')[0]
   })
   afterAll(async () => { await simulator?.dispose() })
   it('requires proxy authorization, a valid session, and same-origin mutations', async () => {
     expect((await call('board', 'GET', undefined, { 'X-Goals-Proxy': '' })).status).toBe(403)
     expect((await call('board', 'GET', undefined, { Cookie: '' })).status).toBe(401)
     expect((await call('preferences', 'PUT', {}, { Origin: 'https://wrong.example' })).status).toBe(403)
-    const authorization = await call('auth/google')
-    expect(authorization.status).toBe(303)
-    expect(authorization.headers.get('Set-Cookie')).toContain('Secure; HttpOnly; SameSite=Lax')
-    expect(new URL(authorization.headers.get('Location')).searchParams.get('code_challenge_method')).toBe('S256')
-    const rejected = await call('auth/callback?state=bad&code=untrusted')
-    expect(rejected.headers.get('Location')).toBe(origin + '/login?signin=error')
+    expect((await call('login', 'POST', { password }, { Origin: 'https://wrong.example' })).status).toBe(403)
+    const existing = await call('goals/' + legacyId)
+    expect((await existing.json()).title).toBe('Existing goal')
+    await call('goals/' + legacyId, 'DELETE')
+  })
+  it('throttles guessing while a separate authorized device can still unlock', async () => {
+    const address = { Cookie: '', 'CF-Connecting-IP': '192.0.2.3' }
+    for (let index = 0; index < 5; index++) expect((await call('login', 'POST', { password: 'incorrect' }, address)).status).toBe(401)
+    expect((await call('login', 'POST', { password }, address)).status).toBe(429)
+    const accepted = await call('login', 'POST', { password }, { Cookie: '', 'CF-Connecting-IP': '192.0.2.4' })
+    expect(accepted.status).toBe(200)
+    const second = accepted.headers.get('Set-Cookie').split(';')[0]
+    expect(second).not.toBe(session)
+    expect((await call('board', 'GET', undefined, { Cookie: second })).status).toBe(200)
+    expect((await call('logout', 'POST', undefined, { Cookie: second })).status).toBe(200)
+    expect((await call('board', 'GET', undefined, { Cookie: second })).status).toBe(401)
+    expect((await call('board')).status).toBe(200)
+  })
+  it('invalidates remembered devices when the password is rotated', async () => {
+    const prior = env.OWNER_PASSWORD_HASH
+    env.OWNER_PASSWORD_HASH = verifier('a different password')
+    try { expect((await call('board')).status).toBe(401) }
+    finally { env.OWNER_PASSWORD_HASH = prior }
   })
   it('validates, creates, and retrieves goals and one level of sub-goals', async () => {
     parent = { ...goalDefaults(), title: 'Contracts', target: 5, method: 'count' }
@@ -89,6 +117,7 @@ describe.sequential('Worker and D1', () => {
   })
   it('rejects cross-owner access and unauthenticated file requests', async () => {
     const foreignId = crypto.randomUUID()
+    await env.DB.prepare('INSERT INTO users(id) VALUES (?)').bind('other').run()
     await env.DB.prepare('INSERT INTO goals(owner,id,sort_order,fields) VALUES (?,?,0,?)').bind('other', foreignId, '{}').run()
     expect((await call('goals/' + foreignId)).status).toBe(404)
     expect((await call('files/' + foreignId, 'GET', undefined, { Cookie: '' })).status).toBe(401)
@@ -105,30 +134,5 @@ describe.sequential('Worker and D1', () => {
     expect(unsigned.status).toBe(401)
     await cleanExpired(env, Date.now() + 25 * 60 * 60 * 1000)
     expect(await env.FILES.get('owner/' + id)).toBeNull()
-  })
-  it('accepts only the verified owner returned by Google and revokes sessions on logout', async () => {
-    const original = globalThis.fetch
-    let verified = false
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (request, init) => {
-      if (request === 'https://oauth2.googleapis.com/token') return Response.json({ access_token: 'mock-access-token' })
-      if (request === 'https://openidconnect.googleapis.com/v1/userinfo') {
-        return Response.json({ sub: 'owner', email: 'owner@example.test', email_verified: verified, name: 'Owner' })
-      }
-      return original(request, init)
-    })
-    try {
-      const callback = () => call('auth/callback?state=test-state&code=mock-code', 'GET', undefined, {
-        Cookie: '__Host-goals_oauth=test-state.test-verifier',
-      })
-      expect((await callback()).headers.get('Location')).toBe(origin + '/login?signin=error')
-      verified = true
-      const accepted = await callback()
-      expect(accepted.headers.get('Location')).toBe(origin + '/')
-      const session = accepted.headers.getSetCookie().find(header => header.startsWith('__Host-goals_session='))?.split(';')[0]
-      expect(session).toBeTruthy()
-      expect((await call('board', 'GET', undefined, { Cookie: session })).status).toBe(200)
-      expect((await call('logout', 'POST', undefined, { Cookie: session })).status).toBe(200)
-      expect((await call('board', 'GET', undefined, { Cookie: session })).status).toBe(401)
-    } finally { fetchMock.mockRestore() }
   })
 })

@@ -1,8 +1,8 @@
 # Architecture
 
-The React application uses React Router and stores goals, entries, layout and preferences through a REST API. Pages serves static assets and forwards only `/api/*` to the private Worker through a service binding. This keeps OAuth redirects, session cookies and browser API calls on one origin. The browser demo is a Vite development-only branch.
+The React application uses React Router and stores goals, entries, layout and preferences through a REST API. Pages serves static assets and forwards only `/api/*` to the private Worker through a service binding. The browser demo is a Vite development-only branch.
 
-The Worker validates the proxy credential, origin on writes, and a hashed session token before accessing private data. Google OAuth uses state and PKCE. The Worker exchanges the code and obtains the verified email and subject from Google's authenticated UserInfo endpoint. The Worker can disable old sessions by changing the server-side identity allowlist. OAuth tokens are not persisted.
+The Worker validates the Pages proxy credential, origin on writes, and a hashed session token before accessing private data. It verifies a single owner password against a salted PBKDF2-SHA256 hash stored as a Worker secret. D1 rate limits password checks per source IP and across the entire preview. A successful unlock issues a 45-day Secure, HttpOnly, SameSite=Strict cookie. Rotating the password hash invalidates all remembered devices. Signing out revokes only that device's session.
 
 D1 supplies the current board. The client updates from the server's response after writes and reloads from D1 on a new session, refresh or reconnection. Concurrent edits to the same goal use last-writer-wins. The stable entry ID prevents duplicate rows on retry. Changing methods preserves previously recorded entries and excludes entries of incompatible methods from the calculation.
 
@@ -16,7 +16,7 @@ The service worker caches the public app shell and bundled static files. Private
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /api/auth/google`, `GET /api/auth/callback` | Start and complete the Google OAuth flow |
+| `POST /api/login` | Verify the owner password and issue the device session |
 | `POST /api/logout` | Delete the current session |
 | `GET /api/board` | Read the board, preferences and available integrations |
 | `GET /api/goals/:id` | Read the goal and its history |
